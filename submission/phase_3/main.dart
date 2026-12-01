@@ -45,8 +45,7 @@ class _StudyPlannerState extends State<StudyPlanner> {
   int get _completedGoals =>
       _goals.where((goal) => goal['done'] == true).length;
 
-  int get _remainingGoals =>
-      _goals.where((goal) => goal['done'] == false).length;
+  int get _remainingGoals => _goals.length - _completedGoals;
 
   // LOGIC: Add a sample goal.
   void _addGoal() {
@@ -128,29 +127,19 @@ class _StudyPlannerState extends State<StudyPlanner> {
 
   // STATIC: The summary row, heading, and empty list message.
   Widget _buildHeader(BuildContext context) {
+    final summaryCards = [
+      SummaryCard(label: 'Total hours', value: _totalHours),
+      SummaryCard(label: 'Completed goals', value: _completedGoals),
+      SummaryCard(label: 'Remaining goals', value: _remainingGoals),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: SummaryCard(label: 'Total hours', value: _totalHours),
-              ),
-              Expanded(
-                child: SummaryCard(
-                  label: 'Completed goals',
-                  value: _completedGoals,
-                ),
-              ),
-              Expanded(
-                child: SummaryCard(
-                  label: 'Remaining goals',
-                  value: _remainingGoals,
-                ),
-              ),
-            ],
+            children: [for (final card in summaryCards) Expanded(child: card)],
           ),
         ),
         Padding(

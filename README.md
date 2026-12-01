@@ -15,6 +15,21 @@ many goals are completed or remaining.
 
 ## Run the app
 
+### Chrome
+
+From the project folder, run `flutter pub get`, then start the web server.
+
+```sh
+flutter run -d web-server --web-port 8080
+```
+
+Open [localhost:8080](http://localhost:8080) in your regular Chrome window.
+SQLite saves web goals in the browser's IndexedDB. Use the same browser
+profile and URL when you restart the server to see your saved goals. The
+SQLite WebAssembly file and worker are included in the `web` folder.
+
+### Android or iOS
+
 1. Open a terminal in the project folder. Use Flutter 3.50.1 with Dart 3.14,
    the versions used to build this project. For Android setup, follow the
    [Flutter Android guide](https://docs.flutter.dev/platform-integration/android/setup).
@@ -31,8 +46,7 @@ many goals are completed or remaining.
    ```
 
    Replace `DEVICE_ID` with the Android or iOS device ID printed by
-   `flutter devices`. The final app uses the native SQLite plugin, so choose
-   a mobile target when demonstrating it.
+   `flutter devices`. The mobile app uses the native SQLite plugin.
 
 4. Tap **Add goal**, enter **Mathematics** and **4**, then tap **Save**. The
    cards show **4 total hours**, **0 completed**, and **1 remaining**. Tick the
@@ -73,25 +87,23 @@ Each phase folder under [submission](submission) has screenshots captured at
 phone size by the Flutter test runner. The
 [Phase 5 restart screenshot](submission/phase_5/03-after-restart.png) comes
 from a separate test launch that reopened the same SQLite file. For Phase 5,
-use [main.dart](lib/main.dart), [database_helper.dart](lib/database_helper.dart),
-and [pubspec.yaml](pubspec.yaml) from the project.
+use [main.dart](lib/main.dart), the shared [goal form](lib/add_goal_screen.dart),
+[database_helper.dart](lib/database_helper.dart), and [pubspec.yaml](pubspec.yaml).
 
 ## Walk through the final code
 
 ### 1. Start in main.dart
 
-`main()` calls `WidgetsFlutterBinding.ensureInitialized()` so Flutter can
-talk to the SQLite plugin before a screen exists. Then it awaits
-`initDatabase()` and opens `MyApp`. `MyApp` sets the title and theme, and
-uses `StudyPlanner` as its home screen.
+`main()` starts `MyApp`, which sets the title and theme and uses
+`StudyPlanner` as its home screen.
 
 ### 2. Load the goals and build the list
 
 `StudyPlanner` is a `StatefulWidget` because its goal data changes while
 the app is open. Its state calls `_loadGoals()` from `initState()` once
-when the screen is created. `getGoals()` reads the database rows, then
-`setState()` puts the returned list into `_goals` and tells Flutter to
-rebuild the screen.
+when the screen is created. `getGoals()` opens SQLite and reads the saved
+rows. Then `setState()` puts the returned list into `_goals` and tells Flutter
+to rebuild the screen.
 
 Each item is a map. For example, a saved goal can look like this.
 
@@ -105,24 +117,23 @@ Each item is a map. For example, a saved goal can look like this.
 
 ### 3. Recalculate the summary
 
-The three getters read the current list every time the header rebuilds.
-`_totalHours` uses `fold()` to start at zero and add each goal's hours.
-`_completedGoals` and `_remainingGoals` use `where()` to count goals with
-`done` set to `true` or `false`. The same `SummaryCard` widget displays
-all three values. A `Row` with three `Expanded` children divides the
-available width evenly.
+The `_totalHours` getter uses `fold()` to add the planned hours. The
+`_completedGoals` getter counts checked goals, and `_remainingGoals` subtracts
+that count from the list length. The same `SummaryCard` displays all three
+values. A `Row` with three `Expanded` children divides the available width evenly.
 
 ### 4. Follow a new goal through both screens
 
 Tapping **Add goal** calls `_addGoal()`, which awaits
-`Navigator.push()`. Flutter opens `AddGoalScreen` while the first screen
-waits for a result. The form reads its two `TextEditingController` objects
-and trims the text. It shows an error beside an empty subject or hours that
-cannot be read as a positive whole number.
+`Navigator.push()`. Flutter opens `AddGoalScreen`, the form shared by phases 4
+and 5. When the user taps **Save**, `validate()` checks both fields.
+Each field has a `validator` that returns an error message when the subject
+is empty or the hours are invalid.
 
-With valid input, `Navigator.pop()` returns the new goal map. When the user
-uses Back, it returns `null` and the home screen ignores it. The form releases
-both controllers in `dispose()` when it closes.
+With valid input, the screen reads the two controllers and uses
+`Navigator.pop()` to return the new goal map. When the user uses Back,
+`Navigator.push()` completes with `null`. The form releases both controllers
+in `dispose()` when it closes.
 
 ### 5. Save the change in SQLite
 
@@ -138,12 +149,11 @@ All SQL and database calls live in [database_helper.dart](lib/database_helper.da
 - Dart uses `true` and `false` for `done`. SQLite stores those values as
   `1` and `0`. The helper converts them in both directions.
 
-The home screen waits for each write before changing its list with
-`setState()`. `_saveChange()` keeps the controls disabled until the write
-finishes, so two changes can't overlap. It checks `mounted` after waiting
-because the user might have left the screen. On the next launch,
-`_loadGoals()` reads the file again and the same getters recalculate the
-summary.
+The home screen waits for each write before updating its list. Its status
+tracks whether it is loading, ready, saving, or showing a load error.
+`_saveChange()` disables the controls while saving, then calls `setState()`
+to rebuild the list and summary if the screen is still open. On the next
+launch, `_loadGoals()` reads the saved goals again.
 
 ## Verify the project
 

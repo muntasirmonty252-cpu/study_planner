@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:study_planner/add_goal_screen.dart';
+
+export 'package:study_planner/add_goal_screen.dart' show AddGoalScreen;
 
 void main() {
   runApp(const MyApp());
@@ -45,11 +48,12 @@ class _StudyPlannerState extends State<StudyPlanner> {
   int get _completedGoals =>
       _goals.where((goal) => goal['done'] == true).length;
 
-  int get _remainingGoals =>
-      _goals.where((goal) => goal['done'] == false).length;
+  int get _remainingGoals => _goals.length - _completedGoals;
 
   // LOGIC: Open the form and add the goal it returns.
   Future<void> _addGoal() async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+
     final goal = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(builder: (context) => const AddGoalScreen()),
@@ -132,29 +136,19 @@ class _StudyPlannerState extends State<StudyPlanner> {
 
   // STATIC: The summary row, heading, and empty list message.
   Widget _buildHeader(BuildContext context) {
+    final summaryCards = [
+      SummaryCard(label: 'Total hours', value: _totalHours),
+      SummaryCard(label: 'Completed goals', value: _completedGoals),
+      SummaryCard(label: 'Remaining goals', value: _remainingGoals),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: SummaryCard(label: 'Total hours', value: _totalHours),
-              ),
-              Expanded(
-                child: SummaryCard(
-                  label: 'Completed goals',
-                  value: _completedGoals,
-                ),
-              ),
-              Expanded(
-                child: SummaryCard(
-                  label: 'Remaining goals',
-                  value: _remainingGoals,
-                ),
-              ),
-            ],
+            children: [for (final card in summaryCards) Expanded(child: card)],
           ),
         ),
         Padding(
@@ -193,91 +187,6 @@ class SummaryCard extends StatelessWidget {
             Text('$value', style: theme.textTheme.headlineSmall),
             Text(label, textAlign: TextAlign.center),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class AddGoalScreen extends StatefulWidget {
-  const AddGoalScreen({super.key});
-
-  @override
-  State<AddGoalScreen> createState() => _AddGoalScreenState();
-}
-
-class _AddGoalScreenState extends State<AddGoalScreen> {
-  // LOGIC: The controllers hold what the user types.
-  final _subjectController = TextEditingController();
-  final _hoursController = TextEditingController();
-  String? _subjectError;
-  String? _hoursError;
-
-  void _saveGoal() {
-    final subject = _subjectController.text.trim();
-    final hours = int.tryParse(_hoursController.text.trim(), radix: 10);
-
-    setState(() {
-      _subjectError = subject.isEmpty ? 'Enter a subject.' : null;
-      _hoursError = hours == null || hours <= 0
-          ? 'Enter a whole number greater than 0.'
-          : null;
-    });
-    if (subject.isEmpty || hours == null || hours <= 0) return;
-
-    Navigator.pop(context, <String, dynamic>{
-      'subject': subject,
-      'hours': hours,
-      'done': false,
-    });
-  }
-
-  @override
-  void dispose() {
-    _subjectController.dispose();
-    _hoursController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // STATIC: Subject and hours fields with a Save button.
-    return Scaffold(
-      appBar: AppBar(title: const Text('Add goal')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                TextField(
-                  controller: _subjectController,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: 'Subject',
-                    errorText: _subjectError,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _hoursController,
-                  keyboardType: TextInputType.number,
-                  onSubmitted: (_) => _saveGoal(),
-                  decoration: InputDecoration(
-                    labelText: 'Hours',
-                    errorText: _hoursError,
-                    errorMaxLines: 3,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                FilledButton(onPressed: _saveGoal, child: const Text('Save')),
-              ],
-            ),
-          ),
         ),
       ),
     );

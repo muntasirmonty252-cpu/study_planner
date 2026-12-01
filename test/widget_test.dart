@@ -62,8 +62,12 @@ void main() {
     expect(find.text('Enter a whole number greater than 0.'), findsOneWidget);
     expect(find.byType(AddGoalScreen), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).at(1), '4');
-    await tester.tap(find.text('Save'));
+    await tester.enterText(find.byType(TextField).at(1), ' 4 ');
+    final save = tester
+        .widget<FilledButton>(find.byType(FilledButton))
+        .onPressed!;
+    save();
+    save();
     await tester.pumpAndSettle();
 
     expect(find.text('Mathematics'), findsOneWidget);
@@ -101,6 +105,25 @@ void main() {
       find.text('No goals yet. Tap Add goal to get started.'),
       findsOneWidget,
     );
+    expectSummary(tester, [0, 0, 0]);
+  });
+
+  testWidgets('a failed database load can be retried', (tester) async {
+    databaseFactory = null;
+    try {
+      await tester.pumpWidget(const MyApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load your goals.'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+    } finally {
+      databaseFactory = databaseFactoryFfiNoIsolate;
+    }
+
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load your goals.'), findsNothing);
+    expect(find.text('Add goal'), findsOneWidget);
     expectSummary(tester, [0, 0, 0]);
   });
 

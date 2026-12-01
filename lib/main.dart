@@ -1,19 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'add_goal_screen.dart';
 import 'database_helper.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await initDatabase();
-  } catch (error) {
-    // The home screen can show the error and let the user retry.
-    debugPrint('Could not open goals.db: $error');
-  }
+export 'add_goal_screen.dart' show AddGoalScreen;
+
+void main() {
   runApp(const MyApp());
 }
 
-// STATIC: App setup and theme.
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -24,7 +19,7 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.teal),
       darkTheme: ThemeData(
-        colorSchemeSeed: Colors.teal,
+        colorSchemeSeed: const Color.fromARGB(255, 82, 84, 84),
         brightness: Brightness.dark,
       ),
       home: const StudyPlanner(),
@@ -39,12 +34,11 @@ class StudyPlanner extends StatefulWidget {
   State<StudyPlanner> createState() => _StudyPlannerState();
 }
 
+enum _Status { loading, ready, saving, loadFailed }
+
 class _StudyPlannerState extends State<StudyPlanner> {
-  // LOGIC: Goals in memory and the statistics derived from them.
   List<Map<String, dynamic>> _goals = [];
-  bool _loading = true;
-  bool _loadFailed = false;
-  bool _saving = false;
+  _Status _status = _Status.loading;
 
   int get _totalHours =>
       _goals.fold<int>(0, (sum, goal) => sum + (goal['hours'] as int));
@@ -52,8 +46,7 @@ class _StudyPlannerState extends State<StudyPlanner> {
   int get _completedGoals =>
       _goals.where((goal) => goal['done'] == true).length;
 
-  int get _remainingGoals =>
-      _goals.where((goal) => goal['done'] == false).length;
+  int get _remainingGoals => _goals.length - _completedGoals;
 
   @override
   void initState() {
@@ -61,46 +54,50 @@ class _StudyPlannerState extends State<StudyPlanner> {
     _loadGoals();
   }
 
-  // LOGIC: Load the saved goals when the screen opens.
   Future<void> _loadGoals() async {
-    setState(() {
-      _loading = true;
-      _loadFailed = false;
-    });
     try {
       final goals = await getGoals();
       if (!mounted) return;
       setState(() {
         _goals = goals;
-        _loading = false;
+        _status = _Status.ready;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _loadFailed = true;
-      });
+      setState(() => _status = _Status.loadFailed);
     }
   }
 
-  // LOGIC: Run one database change at a time.
+  void _retryLoad() {
+    if (_status != _Status.loadFailed) return;
+    setState(() => _status = _Status.loading);
+    _loadGoals();
+  }
+
+  // Wait for SQLite before changing the list and rebuilding the summary.
   Future<void> _saveChange(Future<void> Function() change) async {
-    if (_saving) return;
-    setState(() => _saving = true);
+    if (_status != _Status.ready) return;
+    setState(() => _status = _Status.saving);
     try {
       await change();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save the change. Try again.')),
-      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save the change. Try again.'),
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _status = _Status.ready);
     }
   }
 
   Future<void> _addGoal() async {
-    if (_saving) return;
+    if (_status != _Status.ready || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+
     final goal = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(builder: (context) => const AddGoalScreen()),
@@ -109,8 +106,7 @@ class _StudyPlannerState extends State<StudyPlanner> {
 
     await _saveChange(() async {
       final id = await insertGoal(goal);
-      if (!mounted) return;
-      setState(() => _goals.add({...goal, 'id': id}));
+      _goals.add({...goal, 'id': id});
     });
   }
 
@@ -118,23 +114,20 @@ class _StudyPlannerState extends State<StudyPlanner> {
     final done = goal['done'] == false;
     await _saveChange(() async {
       await updateGoal(goal['id'] as int, done);
-      if (!mounted) return;
-      setState(() => goal['done'] = done);
+      goal['done'] = done;
     });
   }
 
   Future<void> _deleteGoal(Map<String, dynamic> goal) async {
     await _saveChange(() async {
       await deleteGoal(goal['id'] as int);
-      if (!mounted) return;
-      setState(() => _goals.remove(goal));
+      _goals.remove(goal);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // STATIC: App title.
       appBar: AppBar(title: const Text('My Study Planner')),
       body: SafeArea(
         child: Center(
@@ -144,34 +137,34 @@ class _StudyPlannerState extends State<StudyPlanner> {
           ),
         ),
       ),
-      // CONNECTION: The add button opens the form.
-      floatingActionButton: _loading || _loadFailed
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _saving ? null : _addGoal,
+      floatingActionButton:
+          _status == _Status.ready || _status == _Status.saving
+          ? FloatingActionButton.extended(
+              onPressed: _status == _Status.ready ? _addGoal : null,
               icon: const Icon(Icons.add),
               label: const Text('Add goal'),
-            ),
+            )
+          : null,
     );
   }
 
   Widget _buildBody() {
-    if (_loading) {
+    if (_status == _Status.loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_loadFailed) {
+    if (_status == _Status.loadFailed) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('Could not load your goals.'),
-            TextButton(onPressed: _loadGoals, child: const Text('Try again')),
+            TextButton(onPressed: _retryLoad, child: const Text('Try again')),
           ],
         ),
       );
     }
 
-    // CONNECTION: Build the list from goal data and link its controls.
+    final canEdit = _status == _Status.ready;
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
       itemCount: _goals.length + 1,
@@ -185,11 +178,11 @@ class _StudyPlannerState extends State<StudyPlanner> {
 
         return Card(
           child: ListTile(
-            onTap: _saving ? null : () => _toggleGoal(goal),
+            onTap: canEdit ? () => _toggleGoal(goal) : null,
             leading: Checkbox(
               value: done,
               semanticLabel: 'Complete $subject',
-              onChanged: _saving ? null : (_) => _toggleGoal(goal),
+              onChanged: canEdit ? (_) => _toggleGoal(goal) : null,
             ),
             title: Text(
               subject,
@@ -201,7 +194,7 @@ class _StudyPlannerState extends State<StudyPlanner> {
             trailing: IconButton(
               icon: const Icon(Icons.delete_outline),
               tooltip: 'Delete goal',
-              onPressed: _saving ? null : () => _deleteGoal(goal),
+              onPressed: canEdit ? () => _deleteGoal(goal) : null,
             ),
           ),
         );
@@ -209,31 +202,20 @@ class _StudyPlannerState extends State<StudyPlanner> {
     );
   }
 
-  // STATIC: The summary row, heading, and empty list message.
   Widget _buildHeader(BuildContext context) {
+    final summaryCards = [
+      SummaryCard(label: 'Total hours', value: _totalHours),
+      SummaryCard(label: 'Completed goals', value: _completedGoals),
+      SummaryCard(label: 'Remaining goals', value: _remainingGoals),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: SummaryCard(label: 'Total hours', value: _totalHours),
-              ),
-              Expanded(
-                child: SummaryCard(
-                  label: 'Completed goals',
-                  value: _completedGoals,
-                ),
-              ),
-              Expanded(
-                child: SummaryCard(
-                  label: 'Remaining goals',
-                  value: _remainingGoals,
-                ),
-              ),
-            ],
+            children: [for (final card in summaryCards) Expanded(child: card)],
           ),
         ),
         Padding(
@@ -253,7 +235,6 @@ class _StudyPlannerState extends State<StudyPlanner> {
   }
 }
 
-// STATIC: The same card layout is used for all three statistics.
 class SummaryCard extends StatelessWidget {
   const SummaryCard({super.key, required this.label, required this.value});
 
@@ -272,91 +253,6 @@ class SummaryCard extends StatelessWidget {
             Text('$value', style: theme.textTheme.headlineSmall),
             Text(label, textAlign: TextAlign.center),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class AddGoalScreen extends StatefulWidget {
-  const AddGoalScreen({super.key});
-
-  @override
-  State<AddGoalScreen> createState() => _AddGoalScreenState();
-}
-
-class _AddGoalScreenState extends State<AddGoalScreen> {
-  // LOGIC: The controllers hold what the user types.
-  final _subjectController = TextEditingController();
-  final _hoursController = TextEditingController();
-  String? _subjectError;
-  String? _hoursError;
-
-  void _saveGoal() {
-    final subject = _subjectController.text.trim();
-    final hours = int.tryParse(_hoursController.text.trim(), radix: 10);
-
-    setState(() {
-      _subjectError = subject.isEmpty ? 'Enter a subject.' : null;
-      _hoursError = hours == null || hours <= 0
-          ? 'Enter a whole number greater than 0.'
-          : null;
-    });
-    if (subject.isEmpty || hours == null || hours <= 0) return;
-
-    Navigator.pop(context, <String, dynamic>{
-      'subject': subject,
-      'hours': hours,
-      'done': false,
-    });
-  }
-
-  @override
-  void dispose() {
-    _subjectController.dispose();
-    _hoursController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // STATIC: Subject and hours fields with a Save button.
-    return Scaffold(
-      appBar: AppBar(title: const Text('Add goal')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                TextField(
-                  controller: _subjectController,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: 'Subject',
-                    errorText: _subjectError,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _hoursController,
-                  keyboardType: TextInputType.number,
-                  onSubmitted: (_) => _saveGoal(),
-                  decoration: InputDecoration(
-                    labelText: 'Hours',
-                    errorText: _hoursError,
-                    errorMaxLines: 3,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                FilledButton(onPressed: _saveGoal, child: const Text('Save')),
-              ],
-            ),
-          ),
         ),
       ),
     );
