@@ -5,13 +5,11 @@ its planned hours, tap its checkbox when you finish it, or use the trash icon
 to remove it. The three summary cards show your total planned hours and how
 many goals are completed or remaining.
 
-### Group 1
+### Group 17
 
-- 26669/2024
-- 26932/2024
-- 27844/2024
-- 27701/2024
-- 27224/2024
+- 27520/2024
+- 26322/2024
+- 26943/2024
 
 ## Run the app
 
